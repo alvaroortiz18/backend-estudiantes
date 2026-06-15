@@ -1,17 +1,17 @@
 # 1. Dependencias
 
-FROM --platform=linux/amd64 node:22-alpine AS deps
+FROM node:22-alpine as deps
 
 WORKDIR /usr/src/app
 
 COPY package.json ./
 COPY package-lock.json ./
 
-RUN npm install --frozen-lockfile
+RUN npm install
 
-# 2. Build - Construir
+# 2. Build
 
-FROM --platform=linux/amd64 node:22-alpine AS build
+FROM node:22-alpine as build
 
 WORKDIR /usr/src/app
 
@@ -19,26 +19,23 @@ COPY --from=deps /usr/src/app/node_modules ./node_modules
 
 COPY . .
 
-ARG GATEWAY_URL
-ENV GATEWAY_URL=${GATEWAY_URL}
+# 3. Test
 
 RUN npm run build
 
-# 3. Prod
+RUN npm ci -f --only=production && npm cache clean --force
 
-FROM --platform=linux/amd64 node:22-alpine AS prod
+# 4. Prod
+
+FROM node:22-alpine as prod
 
 WORKDIR /usr/src/app
 
-ENV NODE_ENV=production
-ENV NEXT_TELEMETRY_DISABLED=1
-
-# Copiar archivos necesarios para next start
-COPY --from=build /usr/src/app/public ./public
-COPY --from=build /usr/src/app/.next ./.next
 COPY --from=build /usr/src/app/node_modules ./node_modules
-COPY --from=build /usr/src/app/package.json ./package.json
+COPY --from=build /usr/src/app/dist ./dist
+
+ENV NODE_ENV=production
 
 EXPOSE 3001
 
-CMD ["npm", "run", "start"]
+CMD ["node", "dist/main.js"]
